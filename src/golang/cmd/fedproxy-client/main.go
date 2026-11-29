@@ -148,7 +148,7 @@ func newLoggingHTTPClient() *http.Client {
 }
 
 // ---------------------------------------------------------------------------
-// accept.json  (com.publicdomainrelay.temp.market.accept)
+// accept.json  (computer.socialweb.market.accept)
 // ---------------------------------------------------------------------------
 
 type AcceptJSON struct {
