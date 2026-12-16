@@ -46,23 +46,32 @@ https://fedproxy.com {
 	}
 }
 
-# Serve the shared "*.fedproxy.com" wildcard cert (managed by atprp-ssh-relay's
-# Cloudflare DNS-01 policy) for the static single-label hosts below, instead of
-# letting each site block trigger its OWN per-name ACME issuance. Per-name
-# issuance is fatal here: the relay's reconcile loop and SSH clients push Caddy
-# config updates, and every config reload cancels any in-flight ACME order, so a
-# dedicated xrpc/rp cert never survives long enough to finalize (the wildcard
-# does, because it's obtained once and then just served). xrpc and rp are single
-# labels under fedproxy.com, so the "*.fedproxy.com" cert already covers them.
-# Caddy re-reads file certs on each config load, and reloads are frequent here,
-# so wildcard renewals propagate well within the renewal window.
-(wildcard_cert) {
-	tls /root/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/wildcard_.fedproxy.com/wildcard_.fedproxy.com.crt /root/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/wildcard_.fedproxy.com/wildcard_.fedproxy.com.key
+# The shared "*.fedproxy.com" wildcard is the one certificate for every single
+# label under fedproxy.com: rp, xrpc, xrpc-test below and atprp-ssh-relay's
+# tunnel hosts. This site exists only to manage it: Cloudflare DNS-01, renewed
+# by Caddy itself from the first load on, before atprp-ssh-relay is back after a
+# restart (atprp's own policy is on_demand, and Caddy never renews an on_demand
+# certificate in the background). It listens on a unix socket only, so it adds
+# no route to the :443 server and never shadows the tunnel routes atprp appends.
+# A managed wildcard covers its subdomains, so the static hosts below get no
+# certificate of their own. Per-name issuance is fatal here: the relay's
+# reconcile loop and SSH clients push Caddy config updates, and every config
+# reload cancels any in-flight ACME order, so a dedicated xrpc/rp cert never
+# survives long enough to finalize. Never load the wildcard from its file with
+# `tls <crt> <key>`: Caddy caches the file copy as unmanaged, skips the managed
+# copy as already cached, and nothing renews it (expired 2026-12-16).
+https://*.fedproxy.com {
+	bind unix//opt/caddy/wildcard-cert.sock
+	tls {
+		dns cloudflare {
+			api_token {env.CF_API_TOKEN}
+		}
+	}
+	respond 404
 }
 
 # OAuth Workload Identity Reverse Proxy
 https://rp.fedproxy.com {
-	import wildcard_cert
 	reverse_proxy unix//opt/caddy/web-ui.sock
 }
 
@@ -84,7 +93,6 @@ https://rp.fedproxy.com {
 }
 
 https://xrpc.fedproxy.com {
-	import wildcard_cert
 	import xrpc_proxy
 }
 
@@ -109,7 +117,6 @@ https://*.xrpc.fedproxy.com {
 }
 
 https://xrpc-test.fedproxy.com {
-	import wildcard_cert
 	import test_xrpc_proxy
 }
 
